@@ -1,0 +1,455 @@
+========================================================
+         EXPLICACION DEL PROYECTO: COMPILADOR SLIMC
+         Ultima actualizacion: 2026-11-27
+========================================================
+
+------------------------------------------------------------------------
+¿QUE ES UN COMPILADOR?
+------------------------------------------------------------------------
+
+Un compilador es un programa que lee codigo fuente (lo que el programador
+escribe) y lo transforma en algo que la computadora puede ejecutar.
+
+Ejemplos reales: GCC, Clang (para C/C++), javac (para Java).
+
+Un compilador completo tiene varias etapas. Este proyecto implementa las
+tres primeras, que forman el "analisis" del codigo:
+
+  1. Analisis Lexico
+  2. Analisis Sintactico
+  3. Analisis Semantico
+
+No genera codigo ejecutable, pero detecta errores igual que lo haria
+un compilador real. Es el "front-end" de un compilador.
+
+------------------------------------------------------------------------
+HERRAMIENTAS UTILIZADAS
+------------------------------------------------------------------------
+
+FLEX (Fast Lexical Analyzer Generator)
+  - Lee el archivo lexer.l
+  - Genera automaticamente el archivo lex.yy.c
+  - Convierte reglas tipo "si ves esta patron, devuelve este token" en
+    codigo C funcional
+
+BISON (GNU Parser Generator)
+  - Lee el archivo parser.y
+  - Genera automaticamente parser.tab.c y parser.tab.h
+  - Convierte reglas gramaticales en un programa que las valida
+
+Estos dos se usan juntos: Flex reconoce las palabras, Bison verifica
+la estructura.
+
+------------------------------------------------------------------------
+ETAPA 1: ANALISIS LEXICO  (archivo: lexer.l)
+------------------------------------------------------------------------
+
+¿QUE HACE?
+  Lee el codigo fuente caracter por caracter y lo divide en "tokens".
+  Un token es la unidad minima con significado — como las palabras
+  en un idioma.
+
+ANALOGIA:
+  Si tienes la frase "El perro corre rapido", primero identificas
+  cada palabra antes de entender la oracion. El lexer hace lo mismo
+  pero con codigo.
+
+EJEMPLOS DE TOKENS:
+
+  Codigo fuente       | Token que genera    | Significado
+  --------------------|---------------------|-------------------
+  int                 | INT                 | tipo entero
+  double              | DOUBLE              | tipo decimal
+  while               | WHILE               | bucle while
+  if                  | IF                  | condicional
+  return              | RETURN              | retorno
+  main                | MAIN                | funcion principal
+  x  /  contador      | ID                  | identificador
+  42                  | INT_LIT             | numero entero
+  3.14                | FLOAT_LIT           | numero decimal
+  "hola"              | STRING_LIT          | texto
+  +  -  *  /          | PLUS MINUS...       | operadores aritmeticos
+  =                   | ASSIGN              | asignacion
+  ==  !=  <  >        | EQ NEQ LT GT...     | comparadores
+  (  )  {  }  ;  ,    | tokens de puntuacion|
+
+ERRORES LEXICOS:
+  Ocurren cuando aparece un caracter que el lenguaje no reconoce.
+  Ejemplo: @ $ # (fuera de directivas)
+  El lexer reporta: "Error lexico en linea X: caracter no reconocido"
+
+CASOS ESPECIALES QUE MANEJA:
+  - Comentarios de una linea (//) -> los ignora
+  - Comentarios multilinea (/* */) -> los ignora
+  - Directivas #include -> genera token INCLUDE
+  - Directivas #define -> genera token DEFINE con nombre y valor
+  - Espacios, tabulaciones y saltos de linea -> los ignora (excepto
+    que yylineno cuenta los saltos para saber en que linea estamos)
+
+------------------------------------------------------------------------
+ETAPA 2: ANALISIS SINTACTICO  (archivo: parser.y)
+------------------------------------------------------------------------
+
+¿QUE HACE?
+  Recibe los tokens del lexer y verifica que esten en el orden correcto
+  segun las reglas del lenguaje. Define la "gramatica" del lenguaje.
+
+ANALOGIA:
+  En espanol, "El perro corre" es correcto.
+  "Corre perro el" tiene las mismas palabras pero la estructura esta mal.
+  El parser detecta ese tipo de error en el codigo.
+
+¿QUE ES UNA GRAMATICA?
+  Es un conjunto de reglas que describen como se pueden combinar los tokens.
+  Por ejemplo:
+
+    programa      = preambulo + lista_de_funciones + main
+    declaracion   = tipo  nombre  =  expresion  ;
+    while         = while ( condicion ) { sentencias }
+    expresion     = numero | variable | expresion + expresion | ...
+
+ESTRUCTURA DEL LENGUAJE SLIMC:
+  El programa acepta codigo con esta estructura:
+
+  [directivas #include y #define]
+  [constantes globales const]
+  [definiciones de funciones]
+  int main() {
+      [sentencias]
+  }
+
+TIPOS DE SENTENCIAS QUE RECONOCE:
+  - Declaracion con asignacion:  int x = 5;
+  - Declaracion sin asignacion:  int x;
+  - Asignacion:                  x = x + 1;
+  - Llamada a funcion:           calcular(a, b);
+  - Return:                      return x;
+  - If / if-else
+  - While
+
+ERRORES SINTACTICOS:
+  Ocurren cuando el orden de los tokens no sigue las reglas.
+  Ejemplo: escribir "int = x 5;" en lugar de "int x = 5;"
+  El parser reporta: "Error sintactico en linea X: ..."
+
+RECUPERACION DE ERRORES:
+  El parser no se detiene en el primer error. Tiene reglas especiales
+  de recuperacion que le permiten continuar y encontrar mas errores:
+  - Si hay un error en una sentencia, salta hasta el siguiente ";"
+  - Si hay un error en una funcion, salta hasta el siguiente "}"
+  - Esto permite reportar multiples errores en un solo analisis.
+
+------------------------------------------------------------------------
+ETAPA 3: ANALISIS SEMANTICO  (dentro de parser.y)
+------------------------------------------------------------------------
+
+¿QUE HACE?
+  Verifica que el codigo tenga sentido logico, aunque la estructura
+  sea correctamente valida. Usa una tabla de simbolos para rastrear
+  todo lo declarado en el programa.
+
+ANALOGIA:
+  "La silla corrio rapidamente" es gramaticalmente correcto en espanol,
+  pero semanticamente no tiene sentido (las sillas no corren).
+  El analizador semantico detecta ese tipo de inconsistencia en el codigo.
+
+------------------------------------------------------------------------
+LA TABLA DE SIMBOLOS
+------------------------------------------------------------------------
+
+¿QUE ES?
+  Es una estructura de datos (como una tabla de Excel) donde se registra
+  todo lo que existe en el programa: variables, funciones, constantes,
+  macros y parametros.
+
+¿QUE GUARDA DE CADA SIMBOLO?
+
+  Campo    | Significado
+  ---------|------------------------------------------------------------
+  Nombre   | El identificador (x, calcular, BASE, etc.)
+  Clase    | Que es: variable, funcion, constante, macro o parametro
+  Tipo     | int o double
+  Ambito   | Donde vive: "global" o dentro de una funcion especifica
+  Aridad   | (Solo funciones) cuantos parametros espera
+  Const    | Si es constante (no se puede modificar)
+
+EJEMPLO DE TABLA para correcto.c:
+
+  Nombre        Clase       Tipo    Ambito      Aridad  Const
+  ------------- ----------- ------- ----------- ------- -----
+  LIMITE        macro       int     global      0       si
+  BASE          constante   int     global      0       si
+  calcular      funcion     int     global      2       no
+  a             parametro   int     calcular    0       no
+  b             parametro   int     calcular    0       no
+  suma          variable    int     calcular    0       no
+  promedio      funcion     double  global      2       no
+  main          funcion     int     global      0       no
+  x             variable    int     main        0       no
+  total         variable    int     main        0       no
+  media         variable    double  main        0       no
+
+¿QUE ES EL AMBITO?
+  Es la "zona" donde una variable existe y es valida.
+  - Una variable declarada dentro de calcular() solo existe ahi.
+  - Una constante global existe en todo el programa.
+  - Si buscas una variable, primero buscas en el ambito actual,
+    luego en el global.
+
+------------------------------------------------------------------------
+ERRORES SEMANTICOS QUE DETECTA
+------------------------------------------------------------------------
+
+1. VARIABLE NO DECLARADA
+   Usar una variable que nunca se declaro.
+   Ejemplo: int x = a;   (si 'a' nunca fue declarada)
+   Error: "variable 'a' no declarada en el ambito actual"
+
+2. REDIFINICION DE SIMBOLO
+   Declarar algo que ya existe con el mismo nombre en el mismo ambito.
+   Ejemplo: int x = 5; int x = 10;
+   Error: "simbolo 'x' ya declarado"
+
+3. ASIGNACION A CONSTANTE
+   Intentar cambiar el valor de una constante o macro.
+   Ejemplo: const int BASE = 5; ... BASE = 8;
+   Error: "no se puede asignar un valor a la constante 'BASE'"
+
+4. NUMERO INCORRECTO DE ARGUMENTOS
+   Llamar una funcion con mas o menos parametros de los que espera.
+   Ejemplo: calcular() espera 2 args, pero se llama como calcular(x)
+   Error: "la funcion 'calcular' espera 2 argumento(s), pero recibio 1"
+
+5. TIPO INCOMPATIBLE EN ARGUMENTO
+   Pasar un double donde se espera un int.
+   Ejemplo: calcular(2.5, 5)  cuando calcular espera (int, int)
+   Error: "tipo incompatible en argumento 1 de 'calcular'"
+
+6. TIPO DE RETORNO INCOMPATIBLE
+   Una funcion que debe retornar int retorna un double.
+   Error: "tipo de retorno incompatible"
+
+7. MACRO REDEFINIDA
+   Dos #define con el mismo nombre.
+   Ejemplo: #define LIMITE 10 y #define LIMITE 20
+   Error: "macro 'LIMITE' ya definida"
+
+------------------------------------------------------------------------
+ARCHIVOS DEL PROYECTO Y SU ROL
+------------------------------------------------------------------------
+
+lexer.l
+  - Escrito a mano. Define los patrones (expresiones regulares) que
+    reconocen los tokens del lenguaje.
+  - Flex lo convierte automaticamente en lex.yy.c
+
+parser.y
+  - Escrito a mano. Define la gramatica del lenguaje y las acciones
+    semanticas (que hacer cuando se encuentra cada construccion).
+  - Bison lo convierte automaticamente en parser.tab.c y parser.tab.h
+
+lex.yy.c
+  - Generado automaticamente por Flex. Contiene la funcion yylex()
+    que el parser llama para pedir el siguiente token.
+
+parser.tab.c / parser.tab.h
+  - Generados automaticamente por Bison. Contienen la funcion yyparse()
+    que dirige todo el analisis.
+
+slimc.exe
+  - El compilador final. Se obtiene compilando todos los .c juntos con GCC.
+
+correcto.c
+  - Archivo de prueba sin errores. El compilador debe aceptarlo (ACCEPT).
+
+errores.c
+  - Archivo de prueba con errores intencionales. El compilador debe
+    detectarlos todos y rechazarlo (REJECT).
+
+------------------------------------------------------------------------
+COMO SE COMPILA Y SE USA
+------------------------------------------------------------------------
+
+Para recompilar desde cero (en orden):
+
+  flex lexer.l
+  bison -d parser.y
+  gcc lex.yy.c parser.tab.c -o slimc.exe
+
+Para usarlo:
+
+  ./slimc.exe correcto.c    -> debe decir ACCEPT
+  ./slimc.exe errores.c     -> debe decir REJECT con los errores
+
+------------------------------------------------------------------------
+FLUJO COMPLETO DE EJECUCION
+------------------------------------------------------------------------
+
+  archivo .c
+      |
+      v
+  [lexer.l / yylex()]
+      Lee caracter por caracter
+      Reconoce patrones
+      Devuelve tokens uno a uno
+      |
+      v
+  [parser.y / yyparse()]
+      Recibe tokens del lexer
+      Verifica la gramatica (sintaxis)
+      Ejecuta acciones semanticas
+      Mantiene la tabla de simbolos
+      |
+      v
+  Tabla de simbolos impresa en pantalla
+  Reporte de errores (lexicos, sintacticos, semanticos)
+  ACCEPT si no hay errores / REJECT si hay errores
+
+------------------------------------------------------------------------
+CONCEPTOS CLAVE PARA RECORDAR
+------------------------------------------------------------------------
+
+Token
+  Unidad minima con significado. Como las palabras de un idioma.
+
+Gramatica
+  Conjunto de reglas que definen como se combinan los tokens.
+  Escrita en formato BNF o similar.
+
+Tabla de simbolos
+  Registro de todo lo declarado en el programa. El compilador la
+  consulta para verificar que las referencias sean validas.
+
+Ambito (scope)
+  Zona donde una variable es visible y valida.
+
+Aridad
+  Numero de parametros que espera una funcion.
+
+Error lexico
+  Caracter invalido en el codigo fuente.
+
+Error sintactico
+  Tokens en orden incorrecto (mala estructura).
+
+Error semantico
+  Estructura correcta pero significado invalido (variable sin declarar,
+  tipos incompatibles, constante modificada, etc.).
+
+yylex()
+  Funcion generada por Flex. El parser la llama para pedir el
+  siguiente token.
+
+yyparse()
+  Funcion generada por Bison. Dirige todo el proceso de analisis.
+
+yyerror()
+  Funcion que se llama cuando el parser encuentra un error sintactico.
+  En este proyecto imprime el mensaje y cuenta el error.
+
+yylineno
+  Variable de Flex que lleva el conteo automatico de la linea actual.
+
+yyerrok
+  Macro de Bison que reinicia el estado de error despues de recuperarse,
+  permitiendo que el parser continue buscando mas errores.
+
+========================================================
+  RESUMEN EN UNA SOLA ORACION
+========================================================
+
+Este proyecto es un compilador parcial que lee codigo en C simplificado,
+lo divide en tokens (lexico), verifica que la estructura sea correcta
+(sintactico), y comprueba que tenga sentido logico usando una tabla de
+simbolos (semantico), reportando todos los errores encontrados.
+========================================================
+
+------------------------------------------------------------------------
+ESTADO ACTUAL DEL CODIGO (al 2026-11-27)
+------------------------------------------------------------------------
+
+ARCHIVOS ESCRITOS A MANO:
+
+  lexer.l
+    - Reconoce todos los tokens del lenguaje:
+        palabras clave: int, double, const, return, if, else, while, for
+        identificadores, literales enteros, decimales y cadenas
+        operadores aritmeticos: + - * /
+        operadores de comparacion: == != < > <= >=
+        operadores logicos: && || !
+        puntuacion: ( ) { } ; ,
+        asignacion: =
+    - Maneja comentarios de una sola linea (//) y multilinea (/* */)
+    - Procesa directivas #include (captura el nombre de la libreria)
+    - Procesa directivas #define (captura nombre, valor y numero de linea)
+    - Usa %option yylineno para seguimiento automatico de lineas
+    - Reporta errores lexicos para caracteres no reconocidos
+
+  parser.y
+    - Define la gramatica completa del lenguaje SLIMC con Bison
+    - Implementa la tabla de simbolos con hasta 256 entradas
+    - Implementa un call stack para validar llamadas a funciones
+
+GRAMATICA IMPLEMENTADA:
+  - programa = preambulo + lista de funciones + main
+  - preambulo = #include, #define, const
+  - funciones con parametros de tipo int o double
+  - sentencias: declaracion, asignacion, return, llamada, if, if-else, while
+  - expresiones aritmeticas con precedencia correcta (BODMAS)
+  - llamadas a funciones dentro de expresiones y como sentencias
+
+ANALISIS SEMANTICO IMPLEMENTADO:
+  1. Macro redefinida (#define con nombre repetido)
+  2. Simbolo ya declarado (variable, funcion o constante duplicada)
+  3. Asignacion a constante (const o macro)
+  4. Variable no declarada (en expresiones y asignaciones)
+  5. Numero incorrecto de argumentos en llamada a funcion
+  6. Tipo incompatible en argumento (double donde se esperaba int)
+  7. Tipo de retorno incompatible (return double en funcion int)
+
+FUNCIONES BUILT-IN REGISTRADAS:
+  - printf  (aridad -1, variadic)
+  - scanf   (aridad -1, variadic)
+
+RECUPERACION DE ERRORES SINTACTICOS:
+  - Sentencias invalidas: salta hasta el siguiente ";"
+  - Funciones invalidas: salta hasta el siguiente "}"
+  - Directivas invalidas: salta hasta el siguiente ";"
+  - Permite reportar multiples errores sin abortar
+
+SALIDA DEL COMPILADOR:
+  - Imprime la tabla de simbolos con columnas:
+      Nombre, Clase, Tipo, Ambito, Aridad, Const
+  - Muestra resumen de errores por categoria
+  - Termina con ACCEPT (0 errores) o REJECT (N errores)
+
+ARCHIVOS DE PRUEBA:
+
+  correcto.c
+    - Codigo valido que debe producir ACCEPT
+    - Contiene: #include, #define LIMITE, const int BASE,
+      funciones calcular() y promedio(), main() con if-else y while
+    - Tabla de simbolos esperada: 10 simbolos (LIMITE, BASE,
+      calcular, a, b, suma, promedio, main, x, total, media)
+
+  errores.c
+    - Codigo con errores intencionales que debe producir REJECT
+    - Errores incluidos:
+        * #define LIMITE 20  (macro LIMITE ya definida)
+        * BASE = 8;          (asignacion a constante)
+        * calcular(x)        (falta 1 argumento, espera 2)
+        * int invisible = a; (variable 'a' no declarada)
+        * calcular(2.5, 5)   (tipo incompatible: double en arg 1)
+        * if (noDeclarada > 0) (variable 'noDeclarada' no declarada)
+        * while (contador < 5) (variable 'contador' no declarada)
+
+COMANDO DE COMPILACION:
+  flex lexer.l
+  bison -d parser.y
+  gcc lex.yy.c parser.tab.c -o slimc.exe
+
+COMANDO DE USO:
+  ./slimc.exe correcto.c    -> debe decir ACCEPT
+  ./slimc.exe errores.c     -> debe decir REJECT con los errores
+
+========================================================
